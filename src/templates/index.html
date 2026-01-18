@@ -1,0 +1,1874 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Athlete Injury Predictor</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link href="/static/style.css" rel="stylesheet" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- MediaPipe Pose for real-time tracking -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+</head>
+<body>
+  <header>
+    <h1>Athlete Injury Predictor</h1>
+    <nav>
+      <button class="tab-btn active" data-tab="athlete">Athlete</button>
+      <button class="tab-btn" data-tab="coach">Coach</button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="athlete" class="tab active">
+      <div class="hero-section">
+        <h2>🏃‍♂️ AI-Powered Athlete Analysis</h2>
+        <p class="info">Advanced multi-person injury risk assessment using computer vision and machine learning. Upload your training videos to get personalized recommendations for each athlete.</p>
+        <div class="features-grid">
+          <div class="feature-item">
+            <span class="feature-icon">🎯</span>
+            <span>YOLO Detection</span>
+          </div>
+          <div class="feature-item">
+            <span class="feature-icon">🤖</span>
+            <span>AI Pose Analysis</span>
+          </div>
+          <div class="feature-item">
+            <span class="feature-icon">📊</span>
+            <span>Risk Assessment</span>
+          </div>
+          <div class="feature-item">
+            <span class="feature-icon">💡</span>
+            <span>Smart Recommendations</span>
+          </div>
+        </div>
+      </div>
+      <form id="analyze-form">
+        <div class="grid">
+          <label>Video (.mp4)
+            <input type="file" name="video" accept="video/mp4" required />
+          </label>
+          <label>Movement/Sport
+            <select name="movement" id="movement">
+              {% for s in sports %}
+                <option value="{{ s }}" {% if s == 'football' %}selected{% endif %}>{{ s }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label>Athlete ID
+            <input type="text" name="athlete_id" value="athlete_01" />
+          </label>
+          <label>Force Age (optional)
+            <input type="number" name="force_age" value="25" min="0" max="120" />
+          </label>
+          <label>Force Gender (optional)
+            <select name="force_gender">
+              <option value="">(auto/default)</option>
+              <option value="M">M</option>
+              <option value="F">F</option>
+            </select>
+          </label>
+          <label>Step (every Nth frame)
+            <input type="number" name="step" value="3" min="1" max="10" />
+          </label>
+          <label>Max frames
+            <input type="number" name="max_frames" value="1200" min="100" max="5000" />
+          </label>
+        </div>
+        <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;">
+          <button type="submit" id="analyze-btn">
+            <span class="btn-text">🚀 Analyze Video</span>
+            <span class="btn-loading" style="display:none;">⏳ Processing...</span>
+          </button>
+          <button type="button" id="webcam-btn" class="webcam-btn">
+            <span class="btn-text">📹 Live Webcam</span>
+            <span class="btn-loading" style="display:none;">🔴 Recording...</span>
+          </button>
+          <button type="button" id="realtime-btn" class="realtime-btn">
+            <span class="btn-text">📸 Real-time Frames</span>
+            <span class="btn-loading" style="display:none;">🔄 Processing...</span>
+          </button>
+          <button type="button" id="videostream-btn" class="videostream-btn">
+            <span class="btn-text">🎥 Video Stream</span>
+            <span class="btn-loading" style="display:none;">▶️ Streaming...</span>
+          </button>
+        </div>
+        <p class="info" style="text-align: center; margin-top: 10px; font-size: 0.85rem;">
+          💡 <strong>Analyze Video:</strong> Quick prediction | <strong>Live Webcam:</strong> Record from camera | <strong>Real-time Frames:</strong> Show frame photos | <strong>Video Stream:</strong> Live video with tracking
+        </p>
+      </form>
+
+      <div id="loading" class="card" style="display:none;">
+        <div class="loading-content">
+          <div class="loading-spinner"></div>
+          <h3>🔍 Analyzing Your Video</h3>
+          <p class="info">Our AI is detecting athletes, analyzing poses, and assessing injury risks...</p>
+          <div class="progress-steps">
+            <div class="step active">📹 Processing Video</div>
+            <div class="step">👥 Detecting Athletes</div>
+            <div class="step">🦴 Analyzing Poses</div>
+            <div class="step">⚡ Generating Insights</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Webcam Capture Section -->
+      <div id="webcam-display" class="card" style="display:none;">
+        <div class="webcam-content">
+          <h3>📹 Live Webcam Capture</h3>
+          <div class="webcam-status">
+            <div class="status-indicator" id="webcam-status-text">🟢 Ready</div>
+            <div class="recording-timer" id="recording-timer" style="display:none;">⏱️ <span id="timer-display">00:00</span></div>
+          </div>
+          
+          <!-- Webcam Video Preview with Overlay -->
+          <div class="webcam-preview-container" style="position: relative;">
+            <video id="webcam-video" autoplay playsinline muted style="width: 100%; display: block;"></video>
+            <canvas id="webcam-overlay" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none;"></canvas>
+            <div id="pose-stats" style="position: absolute; top: 10px; left: 10px; background: rgba(0,0,0,0.7); color: white; padding: 15px; border-radius: 10px; font-family: monospace; font-size: 14px; display: none;">
+              <div style="font-size: 18px; font-weight: bold; margin-bottom: 10px;">📊 Live Analysis</div>
+              <div id="knee-angles" style="margin-bottom: 8px;">
+                <div>Left Knee: <span id="left-knee-angle" style="color: #4ade80;">-- °</span></div>
+                <div>Right Knee: <span id="right-knee-angle" style="color: #4ade80;">-- °</span></div>
+              </div>
+              <div id="risk-display" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.3);">
+                <div>Risk Score: <span id="live-risk-score" style="font-weight: bold; color: #4ade80;">0.0</span></div>
+                <div>Risk Level: <span id="live-risk-level" style="font-weight: bold; color: #4ade80;">LOW</span></div>
+              </div>
+              <div id="movement-warning" style="margin-top: 10px; padding: 8px; background: rgba(239, 68, 68, 0.2); border-left: 3px solid #ef4444; border-radius: 4px; display: none;">
+                <strong>⚠️ Warning:</strong> <span id="warning-text"></span>
+              </div>
+            </div>
+          </div>
+          
+          <!-- Webcam Controls -->
+          <div class="webcam-controls">
+            <button type="button" id="start-record-btn" class="btn-record">
+              <span class="btn-text">🔴 Start Recording</span>
+            </button>
+            <button type="button" id="stop-record-btn" class="btn-stop" style="display:none;">
+              <span class="btn-text">⏹️ Stop Recording</span>
+            </button>
+            <button type="button" id="multi-player-btn" class="btn-multi-player">
+              <span class="btn-text">👥 Enable Multi-Player</span>
+            </button>
+            <button type="button" id="close-webcam-btn" class="btn-secondary">
+              <span class="btn-text">✖️ Close</span>
+            </button>
+          </div>
+          
+          <!-- Multi-Player Panel (shown when multi-player mode is active) -->
+          <div id="multi-player-panel" style="display:none; margin-top: 15px; padding: 15px; background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%); border-radius: 12px; border: 1px solid #0f3460;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
+              <h4 style="margin: 0; color: #e94560; font-size: 1.1rem;">👥 Multi-Player Tracking</h4>
+              <span id="multi-player-count" style="background: #e94560; padding: 4px 12px; border-radius: 20px; font-size: 0.9rem;">Players: 0</span>
+            </div>
+            <div id="multi-player-cards" style="display: flex; flex-wrap: wrap; gap: 10px;">
+              <!-- Player cards will be dynamically inserted here -->
+              <div class="player-card-placeholder" style="width: 100%; text-align: center; padding: 20px; color: #888; font-style: italic;">
+                Waiting for players to be detected...
+              </div>
+            </div>
+          </div>
+          
+          <div class="webcam-info">
+            <p class="info">💡 Click "Start Recording" to capture your athletic movement, then "Stop Recording" when done. The video will be automatically analyzed.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Real-time Frames Display (Photo Mode) -->
+      <div id="realtime-display" class="card" style="display:none;">
+        <div class="realtime-content">
+          <h3>📸 Real-time Frame Analysis</h3>
+          <div class="realtime-status">
+            <div class="status-indicator">🔴 Connecting...</div>
+            <div class="progress-bar">
+              <div class="progress-fill" style="width: 0%"></div>
+            </div>
+            <div class="progress-text">0%</div>
+          </div>
+          
+          <!-- Frame Gallery Display -->
+          <div class="frame-gallery-container">
+            <div class="frame-header">
+              <h4>📸 Frame Gallery</h4>
+              <div class="frame-info">
+                <span id="frame-counter">Frames: 0/0</span>
+              </div>
+            </div>
+            <div id="frame-gallery" class="frame-gallery">
+              <div class="gallery-placeholder">
+                <div class="placeholder-icon">📷</div>
+                <p>Individual frames will appear here as photos</p>
+              </div>
+            </div>
+          </div>
+          
+          <div class="realtime-messages">
+            <div class="message">Initializing frame capture...</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Video Stream Display (Live Video with Tracking) -->
+      <div id="videostream-display" class="card" style="display:none;">
+        <div class="videostream-content">
+          <h3>🎥 Live Video Stream with Athlete Tracking</h3>
+          <div class="videostream-status">
+            <div class="status-indicator">🔴 Connecting...</div>
+            <div class="progress-bar">
+              <div class="progress-fill-stream" style="width: 0%"></div>
+            </div>
+            <div class="progress-text-stream">0%</div>
+          </div>
+          
+          <!-- Video Stream Display -->
+          <div class="video-stream-container">
+            <div class="stream-header">
+              <h4>🎥 Live Video with YOLO Tracking</h4>
+              <div class="stream-info">
+                <span id="stream-counter">Frame: 0/0</span>
+                <span id="athletes-detected" style="margin-left: 15px;">Athletes: 0</span>
+              </div>
+            </div>
+            <div class="video-stream">
+              <img id="stream-frame" src="" alt="Video Stream" style="display:none;">
+              <div class="stream-placeholder">
+                <div class="placeholder-icon">🎬</div>
+                <p>Live video stream with athlete tracking will play here</p>
+              </div>
+            </div>
+          </div>
+          
+          <div class="videostream-messages">
+            <div class="message">Initializing video stream...</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="result" class="card" style="display:none;">
+        <h3>📈 Analysis Results</h3>
+        <div id="analysis-type" class="info" style="margin-bottom:10px;"></div>
+        <div class="grid-2">
+          <div>
+            <p><b>Prediction:</b> <span id="pred"></span></p>
+            <p><b>Risk score:</b> <span id="risk"></span></p>
+            <p><b>Age/Gender:</b> <span id="agegen"></span></p>
+            <p><b>Left knee mean/std:</b> <span id="lstats"></span></p>
+            <p><b>Right knee mean/std:</b> <span id="rstats"></span></p>
+          </div>
+          <div>
+            <p><b>Injury:</b> <span id="injury"></span></p>
+            <p><b>Suggestion:</b></p>
+            <p id="suggestion"></p>
+          </div>
+        </div>
+        <p id="logmsg"></p>
+      </div>
+
+      <div id="multi-tracks" class="card" style="display:none;">
+        <h3>👥 Individual Athlete Analysis</h3>
+        <p id="tracks-summary" class="info"></p>
+        <table id="tracks-table">
+          <thead>
+            <tr>
+              <th>Track ID</th><th>Label</th><th>Risk</th><th>Injury Type</th><th>Suggestion</th><th>Frames</th><th>Mean L</th><th>Mean R</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <div id="athlete-error" class="error" style="display:none;"></div>
+    </section>
+
+    <section id="coach" class="tab">
+      <div class="dashboard-header">
+        <h2>📈 Performance Dashboard</h2>
+        <p class="info">Comprehensive analytics and insights for your athletes' injury risk patterns</p>
+      </div>
+
+      <div class="controls">
+        <button id="repairBtn" title="Normalize corrupted log rows">Repair log file</button>
+        <select id="athFilter" multiple title="Filter by athlete"></select>
+        <select id="movFilter" multiple title="Filter by movement"></select>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <span class="info" style="font-size:12px;">Range:</span>
+          <button class="ghost" data-range="7">7d</button>
+          <button class="ghost" data-range="30">30d</button>
+          <button class="ghost" data-range="all">All</button>
+        </div>
+        <button id="refreshBtn" title="Refresh charts" onclick="loadLogAndRender()">🔄 Refresh Dashboard</button>
+        <button id="exportBtn" class="secondary" title="Download filtered CSV">Export CSV</button>
+        <button id="presentBtn" class="secondary" title="Toggle presentation mode">Presentation</button>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-icon">📊</div>
+          <div class="kpi-content">
+            <div class="kpi-label">Total Analyses</div>
+            <div class="kpi-value" id="kpiTotal">0</div>
+          </div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-icon">⚠️</div>
+          <div class="kpi-content">
+            <div class="kpi-label">High Risk Athletes</div>
+            <div class="kpi-value" id="kpiRiskyPct">0%</div>
+          </div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-icon">🎯</div>
+          <div class="kpi-content">
+            <div class="kpi-label">Average Risk Score</div>
+            <div class="kpi-value" id="kpiAvgRisk">0.00</div>
+          </div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-icon">🔄</div>
+          <div class="kpi-content">
+            <div class="kpi-label">Last Updated</div>
+            <div class="kpi-value" id="kpiLastUpdate">Now</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="chart-card">
+          <div class="chart-title">Risk Over Time</div>
+          <canvas id="riskChart" class="chart-small"></canvas>
+        </div>
+        <div class="chart-card">
+          <div class="chart-title">Overall Safe vs Risky</div>
+          <canvas id="overallPie" class="chart-small"></canvas>
+        </div>
+      </div>
+
+      <h3>Recent Results</h3>
+      <table id="recent">
+        <thead>
+          <tr>
+            <th>Time</th><th>Athlete</th><th>Movement</th><th>Prediction</th><th>Risk Score</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+
+      <div id="coach-empty" class="info" style="display:none;">No data yet. Run an analysis on the Athlete tab.</div>
+    </section>
+  </main>
+
+  <script>
+    // Auto-refresh dashboard every 10 seconds when on Coach tab
+    let dashboardRefreshInterval = null;
+    
+    // Tabs
+    document.querySelectorAll(".tab-btn").forEach(btn=>{
+      btn.addEventListener("click",()=>{
+        document.querySelectorAll(".tab-btn").forEach(b=>b.classList.remove("active"));
+        document.querySelectorAll(".tab").forEach(s=>s.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById(btn.dataset.tab).classList.add("active");
+        
+        // Auto-refresh dashboard when on Coach tab
+        if (btn.dataset.tab === "coach") {
+          loadLogAndRender(); // Load immediately
+          if (dashboardRefreshInterval) clearInterval(dashboardRefreshInterval);
+          dashboardRefreshInterval = setInterval(() => {
+            loadLogAndRender();
+          }, 10000); // Refresh every 10 seconds
+        } else {
+          // Stop auto-refresh when leaving Coach tab
+          if (dashboardRefreshInterval) {
+            clearInterval(dashboardRefreshInterval);
+            dashboardRefreshInterval = null;
+          }
+        }
+      });
+    });
+
+    // Movement options are rendered server-side; no JS injection needed.
+
+    // Analyze form with professional loading states
+    document.getElementById("analyze-form").addEventListener("submit", async (e)=>{
+      e.preventDefault();
+      const form = e.target;
+      const fd = new FormData(form);
+      const err = document.getElementById("athlete-error");
+      const resultDiv = document.getElementById("result");
+      const tracksDiv = document.getElementById("multi-tracks");
+      const loadingDiv = document.getElementById("loading");
+      const analyzeBtn = document.getElementById("analyze-btn");
+      const btnText = analyzeBtn.querySelector('.btn-text');
+      const btnLoading = analyzeBtn.querySelector('.btn-loading');
+      
+      // Reset states
+      err.style.display="none"; err.textContent="";
+      resultDiv.style.display="none";
+      tracksDiv.style.display="none";
+      
+      // Show loading state
+      loadingDiv.style.display="block";
+      analyzeBtn.disabled = true;
+      btnText.style.display = 'none';
+      btnLoading.style.display = 'inline';
+      
+      // Animate progress steps
+      const steps = document.querySelectorAll('.step');
+      let currentStep = 0;
+      const stepInterval = setInterval(() => {
+        if (currentStep < steps.length) {
+          steps.forEach(s => s.classList.remove('active'));
+          steps[currentStep].classList.add('active');
+          currentStep++;
+        }
+      }, 1500);
+      
+      try {
+        // Prepare FormData for BRG-Fusion endpoint
+        const riskFd = new FormData();
+        riskFd.append('video', fd.get('video'));
+        riskFd.append('sport', fd.get('movement') || 'football');
+        riskFd.append('age', fd.get('force_age') || '25');
+        riskFd.append('gender', fd.get('force_gender') || 'M');
+        riskFd.append('athlete_id', fd.get('athlete_id') || 'athlete_01');
+        
+        const res = await fetch("/api/predict_risk", { method:"POST", body: riskFd });
+        const data = await res.json();
+        if (!res.ok || data.error) throw new Error(data.error || "Request failed");
+        
+        // Display BRG-Fusion results
+        const analysisType = document.getElementById("analysis-type");
+        analysisType.textContent = `✓ BRG-Fusion Analysis: ${data.algorithm}`;
+        analysisType.style.color = "#10b981";
+        
+        // Display risk level with color coding
+        const predEl = document.getElementById("pred");
+        predEl.textContent = data.risk_level;
+        if (data.risk_level === 'SAFE') {
+          predEl.style.color = '#10b981';
+        } else if (data.risk_level === 'MEDIUM') {
+          predEl.style.color = '#f59e0b';
+        } else {
+          predEl.style.color = '#e53935';
+        }
+        
+        // Display risk score as percentage
+        document.getElementById("risk").textContent = `${data.risk_score_percent}%`;
+        document.getElementById("agegen").textContent = `${data.age}/${data.gender}`;
+        
+        // Display biomechanical features
+        const features = data.features;
+        document.getElementById("lstats").textContent = `${features.mean_l.toFixed(1)}° / ${features.std_l.toFixed(1)}°`;
+        document.getElementById("rstats").textContent = `${features.mean_r.toFixed(1)}° / ${features.std_r.toFixed(1)}°`;
+        
+        // Display BRI and confidence
+        document.getElementById("injury").textContent = `BRI: ${data.bri.toFixed(3)} | Confidence: ${data.confidence.toFixed(2)}`;
+        document.getElementById("suggestion").textContent = data.advice;
+        document.getElementById("logmsg").textContent = `Frames analyzed: ${data.frames_analyzed} | Sport: ${data.sport}`;
+        
+        resultDiv.style.display = "block";
+        
+        // Auto-refresh dashboard and show athlete info
+        setTimeout(() => {
+            loadLogAndRender();
+            
+            // Optionally switch to Coach tab to show dashboard
+            // Uncomment the next 3 lines if you want automatic tab switching
+            // document.querySelectorAll(".tab-btn").forEach(b=>b.classList.remove("active"));
+            // document.querySelectorAll(".tab").forEach(s=>s.classList.remove("active"));
+            // document.querySelector('[data-tab="coach"]').classList.add("active");
+            // document.getElementById("coach").classList.add("active");
+        }, 500);
+        
+        // Hide multi-person tracks section (BRG-Fusion processes single athlete)
+        tracksDiv.style.display = 'none';
+        
+      } catch (ex) {
+        err.textContent = `❌ Analysis failed: ${ex.message}`;
+        err.style.display = "block";
+      } finally {
+        // Reset loading state
+        clearInterval(stepInterval);
+        loadingDiv.style.display = "none";
+        analyzeBtn.disabled = false;
+        btnText.style.display = 'inline';
+        btnLoading.style.display = 'none';
+        steps.forEach(s => s.classList.remove('active'));
+        steps[0].classList.add('active');
+      }
+    });
+
+  // Charts & state
+    let riskChart, pieChart;
+  let fullRows = [];
+  let currentRange = "all";
+    function destroyCharts(){
+      if (riskChart) { riskChart.destroy(); riskChart=null; }
+      if (pieChart) { pieChart.destroy(); pieChart=null; }
+    }
+
+    async function loadLogAndRender(){
+      const res = await fetch("/api/log");
+      const data = await res.json();
+      const rows = data.rows || [];
+      fullRows = rows;
+
+      // Populate filters
+      const athSel = document.getElementById("athFilter");
+      const movSel2 = document.getElementById("movFilter");
+      if (athSel.options.length === 0) {
+        (data.athletes || []).forEach(a=>{
+          const o = document.createElement("option"); o.value=a; o.textContent=a; athSel.appendChild(o);
+        });
+      }
+      if (movSel2.options.length === 0) {
+        (data.movements || []).forEach(m=>{
+          const o = document.createElement("option"); o.value=m; o.textContent=m; movSel2.appendChild(o);
+        });
+      }
+
+      // Apply filters
+      const selAth = Array.from(athSel.selectedOptions).map(o=>o.value);
+      const selMov = Array.from(movSel2.selectedOptions).map(o=>o.value);
+  let filt = applyFilters(rows);
+      if (selAth.length) filt = filt.filter(r=> selAth.includes(String(r.athlete_id)));
+      if (selMov.length) filt = filt.filter(r=> selMov.includes(String(r.movement)));
+
+  document.getElementById("coach-empty").style.display = filt.length ? "none" : "block";
+
+  // KPIs
+  const total = filt.length;
+  const riskyCount = filt.filter(r=> String(r.prediction||"").toLowerCase()==="risky").length;
+  const avgRisk = total ? (filt.reduce((s,r)=> s + (Number(r.risk_score)||0), 0) / total) : 0;
+  document.getElementById("kpiTotal").textContent = String(total);
+  document.getElementById("kpiRiskyPct").textContent = total ? `${((riskyCount/total)*100).toFixed(0)}%` : "0%";
+  document.getElementById("kpiAvgRisk").textContent = avgRisk.toFixed(2);
+  document.getElementById("kpiLastUpdate").textContent = new Date().toLocaleTimeString();
+
+      // Recent table
+      const tb = document.querySelector("#recent tbody");
+      tb.innerHTML = "";
+      filt.slice(0, 20).forEach(r=>{
+        const tr = document.createElement("tr");
+        tr.innerHTML = `<td>${r.timestamp}</td><td>${r.athlete_id||""}</td><td>${r.movement||""}</td><td>${r.prediction||""}</td><td>${Number(r.risk_score||0).toFixed(2)}</td>`;
+        tb.appendChild(tr);
+      });
+
+      // Time series (with gradient fill)
+      destroyCharts();
+      const tsLabels = filt.map(r=> r.timestamp);
+      const tsRisk = filt.map(r=> Number(r.risk_score||0));
+      const ctx1 = document.getElementById("riskChart").getContext("2d");
+      const gradient = (ctx)=>{
+        const { chart } = ctx;
+        const { ctx:ictx, chartArea } = chart || {};
+        if (!chartArea) return "rgba(25,118,210,0.15)";
+        const g = ictx.createLinearGradient(0, chartArea.top, 0, chartArea.bottom);
+        g.addColorStop(0, "rgba(25,118,210,0.25)");
+        g.addColorStop(1, "rgba(25,118,210,0)");
+        return g;
+      };
+      riskChart = new Chart(ctx1, {
+        type: "line",
+        data: { labels: tsLabels, datasets: [{ label:"Risk", data: tsRisk, borderColor:"#1976d2", backgroundColor: gradient, tension:0.25, pointRadius:1.5, borderWidth:1.5, fill:true }] },
+        options: { responsive:true, maintainAspectRatio:false, plugins:{ legend:{ display:false }, tooltip:{ callbacks:{ label:(ctx)=> `Risk: ${Number(ctx.parsed.y).toFixed(2)}` } } }, scales:{ x:{ ticks:{ autoSkip:true, maxTicksLimit:8, font:{ size:10 } } }, y:{ min:0, max:1, ticks:{ stepSize:0.1, callback:(v)=> Number(v).toFixed(1), font:{ size:10 } } } } }
+      });
+
+      // Overall pie: safe vs risky
+      const safeCountOverall = total - riskyCount;
+      const pieCtx = document.getElementById("overallPie").getContext("2d");
+      pieChart = new Chart(pieCtx, {
+        type: "doughnut",
+        data: {
+          labels: ["Safe", "Risky"],
+          datasets: [{ data: [safeCountOverall, riskyCount], backgroundColor: ["#43a047", "#e53935"], borderWidth: 0 }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: "60%",
+          plugins: {
+            legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 10 } } },
+            tooltip: { callbacks: { label: (ctx) => {
+              const counts = ctx.dataset.data;
+              const sum = counts.reduce((a,b)=>a+b,0) || 1;
+              const val = ctx.parsed;
+              const pct = (val/sum*100).toFixed(0);
+              return `${ctx.label}: ${val} (${pct}%)`;
+            } } }
+          }
+        }
+      });
+    }
+
+    function applyFilters(rows){
+      const athSel = document.getElementById("athFilter");
+      const movSel2 = document.getElementById("movFilter");
+      const selAth = Array.from(athSel.selectedOptions).map(o=>o.value);
+      const selMov = Array.from(movSel2.selectedOptions).map(o=>o.value);
+      let filt = rows;
+      if (selAth.length) filt = filt.filter(r=> selAth.includes(String(r.athlete_id)));
+      if (selMov.length) filt = filt.filter(r=> selMov.includes(String(r.movement)));
+      if (currentRange !== 'all'){
+        const now = new Date();
+        const days = Number(currentRange);
+        const cutoff = new Date(now.getTime() - days*24*60*60*1000);
+        filt = filt.filter(r=>{
+          const t = new Date(r.timestamp);
+          return t >= cutoff;
+        });
+      }
+      return filt;
+    }
+
+    // Controls: range buttons, export CSV, presentation mode
+    document.addEventListener('click', (e)=>{
+      const btn = e.target.closest('button.ghost');
+      if (btn && btn.dataset.range){
+        currentRange = btn.dataset.range;
+        loadLogAndRender();
+      }
+    });
+
+    document.getElementById('exportBtn').addEventListener('click', ()=>{
+      const filt = applyFilters(fullRows);
+      if (!filt.length) return;
+      const cols = Object.keys(filt[0]);
+      const csv = [cols.join(',')].concat(
+        filt.map(r=> cols.map(c=> {
+          const v = r[c];
+          const s = (v===null || v===undefined) ? '' : String(v).replaceAll('"','""');
+          return '"'+s+'"';
+        }).join(','))
+      ).join('\n');
+      const blob = new Blob([csv], { type:'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = 'coach_export.csv'; a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    document.getElementById('presentBtn').addEventListener('click', ()=>{
+      document.body.classList.toggle('presentation');
+      setTimeout(()=>{ if (riskChart) riskChart.resize(); if (pieChart) pieChart.resize(); }, 50);
+    });
+
+    document.getElementById("refreshBtn").addEventListener("click", loadLogAndRender);
+    document.getElementById("repairBtn").addEventListener("click", async ()=>{
+      const res = await fetch("/api/repair-log", { method:"POST" });
+      await res.json();
+      await loadLogAndRender();
+    });
+
+    // Initial load
+    loadLogAndRender();
+
+    // WebSocket connection for real-time updates
+    let socket = null;
+    let isRealtimeMode = false;
+
+    function connectWebSocket() {
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${protocol}//${window.location.host}/ws`;
+      
+      socket = new WebSocket(wsUrl);
+      
+      socket.onopen = function(event) {
+        console.log('WebSocket connected');
+        updateRealtimeStatus('🟢 Connected', 'connected');
+      };
+      
+      socket.onmessage = function(event) {
+        const data = JSON.parse(event.data);
+        handleRealtimeMessage(data);
+      };
+      
+      socket.onclose = function(event) {
+        console.log('WebSocket disconnected');
+        updateRealtimeStatus('🔴 Disconnected', 'disconnected');
+        // Attempt to reconnect after 3 seconds
+        if (isRealtimeMode) {
+          setTimeout(connectWebSocket, 3000);
+        }
+      };
+      
+      socket.onerror = function(error) {
+        console.error('WebSocket error:', error);
+        updateRealtimeStatus('🟡 Error', 'error');
+      };
+    }
+
+    function handleRealtimeMessage(data) {
+      const messagesDiv = document.querySelector('.realtime-messages');
+      const progressFill = document.querySelector('.progress-fill');
+      const progressText = document.querySelector('.progress-text');
+      
+      switch(data.type) {
+        case 'analysis_start':
+        case 'stream_start':
+          addRealtimeMessage(`🚀 Starting analysis for ${data.athlete_id}...`);
+          updateProgress(0);
+          resetFrameDisplay();
+          break;
+          
+        case 'frame_update':
+          // Check which mode is active
+          if (document.getElementById('realtime-display').style.display === 'block') {
+            // Frame gallery mode - add frame as photo
+            addFrameToGallery(data.frame, data.current_frame, data.total_frames);
+          } else if (document.getElementById('videostream-display').style.display === 'block') {
+            // Video stream mode - update live video
+            updateVideoStream(data.frame, data.current_frame, data.total_frames, data.athletes_detected || 0);
+          }
+          updateProgress(data.progress);
+          // Only show message every 10 frames to avoid spam
+          if (data.current_frame % 10 === 0 || data.current_frame === data.total_frames - 1) {
+            addRealtimeMessage(`📹 Processing frame ${data.current_frame + 1}/${data.total_frames}`);
+          }
+          break;
+          
+        case 'analysis_progress':
+          addRealtimeMessage(data.message);
+          updateProgress(data.progress);
+          updateProgressSteps(data.step);
+          break;
+          
+        case 'analysis_complete':
+          addRealtimeMessage(`✅ Analysis complete! Risk score: ${(data.result.risk_score * 100).toFixed(1)}%`);
+          updateProgress(100);
+          displayRealtimeResult(data.result);
+          break;
+          
+        case 'stream_complete':
+          addRealtimeMessage(`✅ Video stream completed!`);
+          updateProgress(100);
+          // Don't show prediction results for video stream, just playback
+          break;
+          
+        case 'analysis_error':
+        case 'stream_error':
+          addRealtimeMessage(`❌ Error: ${data.error}`);
+          updateRealtimeStatus('🔴 Error', 'error');
+          break;
+          
+        case 'new_analysis':
+          // Show notification for new analyses from other users
+          showNotification(`New analysis: ${data.athlete_id} - ${data.prediction}`);
+          break;
+      }
+    }
+
+    function addRealtimeMessage(message) {
+      const messagesDiv = document.querySelector('.realtime-messages');
+      const messageDiv = document.createElement('div');
+      messageDiv.className = 'message';
+      messageDiv.textContent = `${new Date().toLocaleTimeString()}: ${message}`;
+      messagesDiv.appendChild(messageDiv);
+      messagesDiv.scrollTop = messagesDiv.scrollHeight;
+    }
+
+    function updateProgress(progress) {
+      const progressFill = document.querySelector('.progress-fill');
+      const progressText = document.querySelector('.progress-text');
+      progressFill.style.width = `${progress}%`;
+      progressText.textContent = `${progress}%`;
+    }
+
+    function updateRealtimeStatus(status, className) {
+      const statusIndicator = document.querySelector('.status-indicator');
+      statusIndicator.textContent = status;
+      statusIndicator.className = `status-indicator ${className}`;
+    }
+
+    function updateProgressSteps(currentStep) {
+      const steps = document.querySelectorAll('#realtime-display .step');
+      steps.forEach((step, index) => {
+        if (index < currentStep) {
+          step.classList.add('completed');
+          step.classList.remove('active');
+        } else if (index === currentStep - 1) {
+          step.classList.add('active');
+          step.classList.remove('completed');
+        } else {
+          step.classList.remove('active', 'completed');
+        }
+      });
+    }
+
+    function displayRealtimeResult(result) {
+      // Display result in the existing result section
+      document.getElementById('pred').textContent = result.prediction;
+      document.getElementById('risk').textContent = `${(result.risk_score * 100).toFixed(1)}%`;
+      
+      // Display additional details if available
+      if (result.features) {
+        const leftMean = result.features.left_knee_mean || 0;
+        const leftStd = result.features.left_knee_std || 0;
+        const rightMean = result.features.right_knee_mean || 0;
+        const rightStd = result.features.right_knee_std || 0;
+        
+        document.getElementById('lstats').textContent = `${leftMean.toFixed(1)}° / ${leftStd.toFixed(1)}°`;
+        document.getElementById('rstats').textContent = `${rightMean.toFixed(1)}° / ${rightStd.toFixed(1)}°`;
+      }
+      
+      if (result.injury_type) {
+        document.getElementById('injury').textContent = result.injury_type;
+      }
+      
+      if (result.advice) {
+        document.getElementById('suggestion').textContent = result.advice;
+      }
+      
+      document.getElementById('result').style.display = 'block';
+      
+      // Scroll to result
+      document.getElementById('result').scrollIntoView({ behavior: 'smooth' });
+    }
+
+    function addFrameToGallery(frameBase64, currentFrame, totalFrames) {
+      const gallery = document.getElementById('frame-gallery');
+      const frameCounter = document.getElementById('frame-counter');
+      const placeholder = gallery.querySelector('.gallery-placeholder');
+      
+      // Remove placeholder on first frame
+      if (placeholder && currentFrame === 0) {
+        placeholder.remove();
+      }
+      
+      // Update counter
+      frameCounter.textContent = `Frames: ${currentFrame + 1}/${totalFrames}`;
+      
+      // Only add every 10th frame to avoid too many photos
+      if (currentFrame % 10 === 0 || currentFrame === totalFrames - 1) {
+        const frameItem = document.createElement('div');
+        frameItem.className = 'frame-item';
+        
+        const img = document.createElement('img');
+        if (frameBase64.startsWith('PHN2Zw==') || frameBase64.includes('svg')) {
+          img.src = `data:image/svg+xml;base64,${frameBase64}`;
+        } else {
+          img.src = `data:image/jpeg;base64,${frameBase64}`;
+        }
+        
+        const label = document.createElement('div');
+        label.className = 'frame-label';
+        label.textContent = `Frame ${currentFrame + 1}`;
+        
+        frameItem.appendChild(img);
+        frameItem.appendChild(label);
+        gallery.appendChild(frameItem);
+      }
+    }
+
+    function updateVideoStream(frameBase64, currentFrame, totalFrames, athletesDetected) {
+      const streamImg = document.getElementById('stream-frame');
+      const streamPlaceholder = document.querySelector('.stream-placeholder');
+      const streamCounter = document.getElementById('stream-counter');
+      const athletesCounter = document.getElementById('athletes-detected');
+      const progressFill = document.querySelector('.progress-fill-stream');
+      const progressText = document.querySelector('.progress-text-stream');
+      
+      // Update counters
+      streamCounter.textContent = `Frame: ${currentFrame + 1}/${totalFrames}`;
+      athletesCounter.textContent = `Athletes: ${athletesDetected}`;
+      
+      // Update progress
+      const progress = Math.round((currentFrame / totalFrames) * 100);
+      progressFill.style.width = `${progress}%`;
+      progressText.textContent = `${progress}%`;
+      
+      // Show frame
+      if (frameBase64.startsWith('PHN2Zw==') || frameBase64.includes('svg')) {
+        streamImg.src = `data:image/svg+xml;base64,${frameBase64}`;
+      } else {
+        streamImg.src = `data:image/jpeg;base64,${frameBase64}`;
+      }
+      
+      streamImg.style.display = 'block';
+      if (streamPlaceholder) {
+        streamPlaceholder.style.display = 'none';
+      }
+    }
+
+    function updateVideoFrame(frameBase64, currentFrame, totalFrames) {
+      // Legacy function - kept for compatibility
+      const frameImg = document.getElementById('current-frame');
+      const framePlaceholder = document.querySelector('.frame-placeholder');
+      const frameCounter = document.getElementById('frame-counter');
+      
+      // Update frame counter
+      frameCounter.textContent = `Frame: ${currentFrame + 1}/${totalFrames}`;
+      
+      // Show frame - handle both JPEG and SVG formats
+      if (frameBase64.startsWith('PHN2Zw==') || frameBase64.includes('svg')) {
+        // SVG frame
+        frameImg.src = `data:image/svg+xml;base64,${frameBase64}`;
+      } else {
+        // JPEG frame
+        frameImg.src = `data:image/jpeg;base64,${frameBase64}`;
+      }
+      
+      frameImg.style.display = 'block';
+      framePlaceholder.style.display = 'none';
+    }
+
+    function resetFrameDisplay() {
+      const frameImg = document.getElementById('current-frame');
+      const framePlaceholder = document.querySelector('.frame-placeholder');
+      const frameCounter = document.getElementById('frame-counter');
+      const frameGallery = document.getElementById('frame-gallery');
+      
+      // Reset current frame display
+      if (frameImg) {
+        frameImg.style.display = 'none';
+      }
+      if (framePlaceholder) {
+        framePlaceholder.style.display = 'flex';
+      }
+      
+      // Clear frame gallery and add placeholder
+      if (frameGallery) {
+        frameGallery.innerHTML = `
+          <div class="gallery-placeholder">
+            <svg width="100" height="100" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+              <rect x="3" y="3" width="18" height="18" rx="2" ry="2" stroke-width="2"/>
+              <circle cx="8.5" cy="8.5" r="1.5" fill="currentColor"/>
+              <polyline points="21 15 16 10 5 21" stroke-width="2"/>
+            </svg>
+            <p>Individual frames will appear here as photos</p>
+          </div>
+        `;
+      }
+      
+      // Reset counter
+      if (frameCounter) {
+        frameCounter.textContent = 'Frames: 0/0';
+      }
+    }
+
+    function showNotification(message) {
+      // Create a simple notification
+      const notification = document.createElement('div');
+      notification.className = 'notification';
+      notification.textContent = message;
+      notification.style.cssText = `
+        position: fixed;
+        top: 20px;
+        right: 20px;
+        background: #4CAF50;
+        color: white;
+        padding: 15px;
+        border-radius: 5px;
+        z-index: 1000;
+        max-width: 300px;
+      `;
+      
+      document.body.appendChild(notification);
+      
+      setTimeout(() => {
+        notification.remove();
+      }, 5000);
+    }
+
+    // ========================================
+    // WEBCAM CAPTURE FUNCTIONALITY WITH REAL-TIME POSE TRACKING
+    // ========================================
+    let mediaRecorder = null;
+    let recordedChunks = [];
+    let webcamStream = null;
+    let recordingInterval = null;
+    let recordingSeconds = 0;
+    let pose = null;
+    let poseDetectionActive = false;
+    let leftAngles = [];
+    let rightAngles = [];
+
+    // Initialize MediaPipe Pose
+    function initializePose() {
+      if (typeof Pose === 'undefined') {
+        console.error('MediaPipe Pose library not loaded');
+        return;
+      }
+      
+      pose = new Pose({locateFile: (file) => {
+        return `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`;
+      }});
+      
+      pose.setOptions({
+        modelComplexity: 1,
+        smoothLandmarks: true,
+        enableSegmentation: false,
+        minDetectionConfidence: 0.5,
+        minTrackingConfidence: 0.5
+      });
+      
+      pose.onResults(onPoseResults);
+    }
+
+    // Calculate angle between three points
+    function calculateAngle(a, b, c) {
+      const radians = Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(a.y - b.y, a.x - b.x);
+      let angle = Math.abs(radians * 180.0 / Math.PI);
+      if (angle > 180.0) {
+        angle = 360 - angle;
+      }
+      return angle;
+    }
+
+    // Calculate risk score based on angles
+    function calculateRiskScore(leftAngle, rightAngle) {
+      let risk = 0.3; // Base risk
+      
+      const minAngle = Math.min(leftAngle, rightAngle);
+      if (minAngle < 90) {
+        risk += 0.3; // High risk for very deep flexion
+      } else if (minAngle < 110) {
+        risk += 0.2; // Medium risk
+      } else if (minAngle < 130) {
+        risk += 0.1; // Low-medium risk
+      }
+      
+      // Asymmetry risk
+      const diff = Math.abs(leftAngle - rightAngle);
+      if (diff > 20) {
+        risk += 0.15; // Asymmetry adds risk
+      } else if (diff > 10) {
+        risk += 0.08;
+      }
+      
+      return Math.min(risk, 1.0);
+    }
+
+    // Process pose detection results
+    function onPoseResults(results) {
+      if (!poseDetectionActive) return;
+      
+      const canvas = document.getElementById('webcam-overlay');
+      const video = document.getElementById('webcam-video');
+      const ctx = canvas.getContext('2d');
+      
+      // Set canvas size to match video
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      
+      // Clear canvas
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      
+      if (results.poseLandmarks) {
+        const landmarks = results.poseLandmarks;
+        
+        // Draw pose skeleton
+        drawConnectors(ctx, landmarks, POSE_CONNECTIONS, {color: '#00FF00', lineWidth: 4});
+        drawLandmarks(ctx, landmarks, {color: '#FF0000', lineWidth: 2, radius: 6});
+        
+        // Calculate knee angles
+        let leftAngle = null;
+        let rightAngle = null;
+        
+        // Left knee (hip-knee-ankle): landmarks 23, 25, 27
+        if (landmarks[23] && landmarks[25] && landmarks[27] &&
+            landmarks[23].visibility > 0.5 && landmarks[25].visibility > 0.5 && landmarks[27].visibility > 0.5) {
+          leftAngle = calculateAngle(landmarks[23], landmarks[25], landmarks[27]);
+          leftAngles.push(leftAngle);
+          if (leftAngles.length > 30) leftAngles.shift(); // Keep last 30 frames
+          
+          // Draw angle text
+          const x = landmarks[25].x * canvas.width;
+          const y = landmarks[25].y * canvas.height;
+          ctx.fillStyle = '#FFFF00';
+          ctx.font = 'bold 24px Arial';
+          ctx.strokeStyle = '#000000';
+          ctx.lineWidth = 3;
+          ctx.strokeText(`L: ${leftAngle.toFixed(1)}°`, x - 60, y - 20);
+          ctx.fillText(`L: ${leftAngle.toFixed(1)}°`, x - 60, y - 20);
+        }
+        
+        // Right knee (hip-knee-ankle): landmarks 24, 26, 28
+        if (landmarks[24] && landmarks[26] && landmarks[28] &&
+            landmarks[24].visibility > 0.5 && landmarks[26].visibility > 0.5 && landmarks[28].visibility > 0.5) {
+          rightAngle = calculateAngle(landmarks[24], landmarks[26], landmarks[28]);
+          rightAngles.push(rightAngle);
+          if (rightAngles.length > 30) rightAngles.shift();
+          
+          // Draw angle text
+          const x = landmarks[26].x * canvas.width;
+          const y = landmarks[26].y * canvas.height;
+          ctx.fillStyle = '#FFFF00';
+          ctx.font = 'bold 24px Arial';
+          ctx.strokeStyle = '#000000';
+          ctx.lineWidth = 3;
+          ctx.strokeText(`R: ${rightAngle.toFixed(1)}°`, x + 20, y - 20);
+          ctx.fillText(`R: ${rightAngle.toFixed(1)}°`, x + 20, y - 20);
+        }
+        
+        // Update stats display
+        if (leftAngle !== null || rightAngle !== null) {
+          document.getElementById('pose-stats').style.display = 'block';
+          
+          if (leftAngle !== null) {
+            document.getElementById('left-knee-angle').textContent = `${leftAngle.toFixed(1)}°`;
+          }
+          if (rightAngle !== null) {
+            document.getElementById('right-knee-angle').textContent = `${rightAngle.toFixed(1)}°`;
+          }
+          
+          // Calculate and display risk
+          if (leftAngle !== null && rightAngle !== null) {
+            const riskScore = calculateRiskScore(leftAngle, rightAngle);
+            const riskLevel = riskScore >= 0.7 ? 'HIGH' : riskScore >= 0.5 ? 'MEDIUM' : 'LOW';
+            const riskColor = riskScore >= 0.7 ? '#ef4444' : riskScore >= 0.5 ? '#f59e0b' : '#4ade80';
+            
+            document.getElementById('live-risk-score').textContent = riskScore.toFixed(2);
+            document.getElementById('live-risk-score').style.color = riskColor;
+            document.getElementById('live-risk-level').textContent = riskLevel;
+            document.getElementById('live-risk-level').style.color = riskColor;
+            
+            // Show warnings for dangerous movements
+            const warningDiv = document.getElementById('movement-warning');
+            const warningText = document.getElementById('warning-text');
+            
+            if (leftAngle < 90 || rightAngle < 90) {
+              warningDiv.style.display = 'block';
+              warningText.textContent = 'Deep knee flexion detected! Risk of injury.';
+            } else if (Math.abs(leftAngle - rightAngle) > 20) {
+              warningDiv.style.display = 'block';
+              warningText.textContent = 'Asymmetric movement detected! Balance your form.';
+            } else if (riskScore >= 0.7) {
+              warningDiv.style.display = 'block';
+              warningText.textContent = 'High injury risk! Adjust your posture.';
+            } else {
+              warningDiv.style.display = 'none';
+            }
+            
+            // Update angle colors based on safety
+            const leftColor = leftAngle < 100 ? '#ef4444' : leftAngle < 130 ? '#f59e0b' : '#4ade80';
+            const rightColor = rightAngle < 100 ? '#ef4444' : rightAngle < 130 ? '#f59e0b' : '#4ade80';
+            document.getElementById('left-knee-angle').style.color = leftColor;
+            document.getElementById('right-knee-angle').style.color = rightColor;
+          }
+        }
+      }
+    }
+
+    // Helper functions for drawing (simplified versions)
+    function drawConnectors(ctx, landmarks, connections, style) {
+      ctx.strokeStyle = style.color;
+      ctx.lineWidth = style.lineWidth;
+      
+      const POSE_CONNECTIONS = [
+        [11, 12], [11, 13], [13, 15], [12, 14], [14, 16], // Arms
+        [11, 23], [12, 24], [23, 24], // Torso
+        [23, 25], [25, 27], [27, 29], [27, 31], // Left leg
+        [24, 26], [26, 28], [28, 30], [28, 32], // Right leg
+      ];
+      
+      POSE_CONNECTIONS.forEach(([start, end]) => {
+        if (landmarks[start] && landmarks[end] &&
+            landmarks[start].visibility > 0.5 && landmarks[end].visibility > 0.5) {
+          ctx.beginPath();
+          ctx.moveTo(landmarks[start].x * ctx.canvas.width, landmarks[start].y * ctx.canvas.height);
+          ctx.lineTo(landmarks[end].x * ctx.canvas.width, landmarks[end].y * ctx.canvas.height);
+          ctx.stroke();
+        }
+      });
+    }
+
+    function drawLandmarks(ctx, landmarks, style) {
+      ctx.fillStyle = style.color;
+      landmarks.forEach(landmark => {
+        if (landmark && landmark.visibility > 0.5) {
+          ctx.beginPath();
+          ctx.arc(landmark.x * ctx.canvas.width, landmark.y * ctx.canvas.height, style.radius, 0, 2 * Math.PI);
+          ctx.fill();
+        }
+      });
+    }
+
+    // Start pose detection loop
+    async function startPoseDetection() {
+      if (!pose) {
+        initializePose();
+      }
+      
+      const video = document.getElementById('webcam-video');
+      const canvas = document.getElementById('webcam-overlay');
+      
+      poseDetectionActive = true;
+      
+      async function detectPose() {
+        if (!poseDetectionActive || !video.srcObject) return;
+        
+        await pose.send({image: video});
+        requestAnimationFrame(detectPose);
+      }
+      
+      detectPose();
+    }
+
+    // Stop pose detection
+    function stopPoseDetection() {
+      poseDetectionActive = false;
+      const canvas = document.getElementById('webcam-overlay');
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      document.getElementById('pose-stats').style.display = 'none';
+    }
+
+    // Webcam button handler
+    document.getElementById('webcam-btn').addEventListener('click', async function() {
+      const webcamDisplay = document.getElementById('webcam-display');
+      const webcamVideo = document.getElementById('webcam-video');
+      const statusText = document.getElementById('webcam-status-text');
+      
+      try {
+        // Request webcam access
+        webcamStream = await navigator.mediaDevices.getUserMedia({ 
+          video: { 
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            facingMode: 'user'
+          }, 
+          audio: false 
+        });
+        
+        // Set video stream
+        webcamVideo.srcObject = webcamStream;
+        
+        // Wait for video to be ready, then start pose detection
+        webcamVideo.onloadedmetadata = () => {
+          startPoseDetection();
+        };
+        
+        // Show webcam display
+        webcamDisplay.style.display = 'block';
+        document.getElementById('result').style.display = 'none';
+        document.getElementById('realtime-display').style.display = 'none';
+        document.getElementById('videostream-display').style.display = 'none';
+        
+        statusText.textContent = '🟢 Webcam Active - Pose Tracking ON';
+        statusText.style.color = '#10b981';
+        
+      } catch (error) {
+        console.error('Webcam access error:', error);
+        alert('Could not access webcam. Please ensure you have granted camera permissions.');
+      }
+    });
+
+    // Start recording button
+    document.getElementById('start-record-btn').addEventListener('click', function() {
+      if (!webcamStream) {
+        alert('Webcam not active');
+        return;
+      }
+      
+      recordedChunks = [];
+      recordingSeconds = 0;
+      
+      // Create MediaRecorder
+      const options = { mimeType: 'video/webm;codecs=vp9' };
+      if (!MediaRecorder.isTypeSupported(options.mimeType)) {
+        options.mimeType = 'video/webm';
+      }
+      
+      mediaRecorder = new MediaRecorder(webcamStream, options);
+      
+      mediaRecorder.ondataavailable = function(event) {
+        if (event.data && event.data.size > 0) {
+          recordedChunks.push(event.data);
+        }
+      };
+      
+      mediaRecorder.onstop = async function() {
+        // Stop timer
+        clearInterval(recordingInterval);
+        document.getElementById('recording-timer').style.display = 'none';
+        
+        // Create blob from recorded chunks
+        const blob = new Blob(recordedChunks, { type: 'video/webm' });
+        console.log('Recorded blob size:', blob.size);
+        
+        // Convert to File object
+        const file = new File([blob], 'webcam-recording.webm', { type: 'video/webm' });
+        
+        // Automatically analyze the recorded video
+        await analyzeWebcamRecording(file);
+      };
+      
+      // Start recording
+      mediaRecorder.start(100); // Collect data every 100ms
+      
+      // Update UI
+      document.getElementById('start-record-btn').style.display = 'none';
+      document.getElementById('stop-record-btn').style.display = 'inline-block';
+      document.getElementById('webcam-status-text').textContent = '🔴 Recording';
+      document.getElementById('webcam-status-text').style.color = '#e53935';
+      document.getElementById('recording-timer').style.display = 'block';
+      
+      // Start timer
+      recordingInterval = setInterval(() => {
+        recordingSeconds++;
+        const minutes = Math.floor(recordingSeconds / 60);
+        const seconds = recordingSeconds % 60;
+        document.getElementById('timer-display').textContent = 
+          `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+      }, 1000);
+    });
+
+    // Stop recording button
+    document.getElementById('stop-record-btn').addEventListener('click', function() {
+      if (mediaRecorder && mediaRecorder.state === 'recording') {
+        mediaRecorder.stop();
+        
+        // Update UI
+        document.getElementById('start-record-btn').style.display = 'inline-block';
+        document.getElementById('stop-record-btn').style.display = 'none';
+        document.getElementById('webcam-status-text').textContent = '🟡 Processing';
+        document.getElementById('webcam-status-text').style.color = '#f59e0b';
+      }
+    });
+
+    // Close webcam button
+    document.getElementById('close-webcam-btn').addEventListener('click', function() {
+      // Stop pose detection
+      stopPoseDetection();
+      
+      // Stop webcam stream
+      if (webcamStream) {
+        webcamStream.getTracks().forEach(track => track.stop());
+        webcamStream = null;
+      }
+      
+      // Stop recording if active
+      if (mediaRecorder && mediaRecorder.state === 'recording') {
+        mediaRecorder.stop();
+      }
+      
+      // Clear timer
+      if (recordingInterval) {
+        clearInterval(recordingInterval);
+      }
+      
+      // Clear angle arrays
+      leftAngles = [];
+      rightAngles = [];
+      
+      // Reset UI
+      document.getElementById('webcam-display').style.display = 'none';
+      document.getElementById('webcam-video').srcObject = null;
+      document.getElementById('start-record-btn').style.display = 'inline-block';
+      document.getElementById('stop-record-btn').style.display = 'none';
+      document.getElementById('recording-timer').style.display = 'none';
+      recordingSeconds = 0;
+    });
+
+    // Store recorded video globally for other features
+    let recordedWebcamFile = null;
+
+    // Analyze webcam recording function
+    async function analyzeWebcamRecording(videoFile) {
+      const form = document.getElementById('analyze-form');
+      const formData = new FormData(form);
+      
+      // Store the recorded file globally so other buttons can use it
+      recordedWebcamFile = videoFile;
+      
+      // Replace video file with webcam recording
+      formData.set('video', videoFile);
+      
+      // Prepare for BRG-Fusion analysis
+      const riskFd = new FormData();
+      riskFd.append('video', videoFile);
+      riskFd.append('sport', formData.get('movement') || 'football');
+      riskFd.append('age', formData.get('force_age') || '25');
+      riskFd.append('gender', formData.get('force_gender') || 'M');
+      riskFd.append('athlete_id', formData.get('athlete_id') || 'athlete_01');
+      
+      // Hide webcam display
+      document.getElementById('webcam-display').style.display = 'none';
+      
+      // Show loading
+      const loadingDiv = document.getElementById('loading');
+      loadingDiv.style.display = 'block';
+      
+      // Stop webcam
+      if (webcamStream) {
+        webcamStream.getTracks().forEach(track => track.stop());
+        webcamStream = null;
+      }
+      document.getElementById('webcam-video').srcObject = null;
+      
+      try {
+        const res = await fetch("/api/predict_risk", { method: "POST", body: riskFd });
+        const data = await res.json();
+        
+        if (!res.ok || data.error) throw new Error(data.error || "Analysis failed");
+        
+        // Hide loading
+        loadingDiv.style.display = 'none';
+        
+        // Display results (same as normal analysis)
+        const resultDiv = document.getElementById('result');
+        const analysisType = document.getElementById("analysis-type");
+        analysisType.textContent = `✓ Webcam Recording Analysis: ${data.algorithm}`;
+        analysisType.style.color = "#10b981";
+        
+        const predEl = document.getElementById("pred");
+        predEl.textContent = data.risk_level;
+        if (data.risk_level === 'SAFE') {
+          predEl.style.color = '#10b981';
+        } else if (data.risk_level === 'MEDIUM') {
+          predEl.style.color = '#f59e0b';
+        } else {
+          predEl.style.color = '#e53935';
+        }
+        
+        document.getElementById("risk").textContent = `${data.risk_score_percent}%`;
+        document.getElementById("agegen").textContent = `${data.age}/${data.gender}`;
+        
+        const features = data.features;
+        document.getElementById("lstats").textContent = `${features.mean_l.toFixed(1)}° / ${features.std_l.toFixed(1)}°`;
+        document.getElementById("rstats").textContent = `${features.mean_r.toFixed(1)}° / ${features.std_r.toFixed(1)}°`;
+        
+        document.getElementById("injury").textContent = `BRI: ${data.bri.toFixed(3)} | Confidence: ${data.confidence.toFixed(2)}`;
+        document.getElementById("suggestion").textContent = data.advice;
+        document.getElementById("logmsg").textContent = `Frames analyzed: ${data.frames_analyzed} | Sport: ${data.sport} | Source: Webcam`;
+        
+        resultDiv.style.display = "block";
+        
+        // Show success notification
+        showNotification('✅ Webcam recording analyzed successfully!', 'success');
+        
+        // Refresh dashboard
+        setTimeout(() => loadLogAndRender(), 1000);
+        
+      } catch (error) {
+        console.error('Webcam analysis error:', error);
+        loadingDiv.style.display = 'none';
+        alert('Analysis failed: ' + error.message);
+        
+        // Reopen webcam display
+        document.getElementById('webcam-display').style.display = 'block';
+      }
+    }
+
+    // ========================================
+    // END WEBCAM FUNCTIONALITY
+    // ========================================
+
+    // Real-time analysis button handler
+    document.getElementById('realtime-btn').addEventListener('click', async function() {
+      const form = document.getElementById('analyze-form');
+      const formData = new FormData(form);
+      let videoFile = formData.get('video');
+      
+      // Check if we have a webcam recording to use
+      if (!videoFile || videoFile.size === 0) {
+        if (recordedWebcamFile) {
+          videoFile = recordedWebcamFile;
+          formData.set('video', recordedWebcamFile);
+        } else {
+          alert('Please select a video file or record with webcam first');
+          return;
+        }
+      }
+      
+      // Show real-time display
+      document.getElementById('realtime-display').style.display = 'block';
+      document.getElementById('result').style.display = 'none';
+      document.getElementById('videostream-display').style.display = 'none';
+      
+      // Clear previous messages and reset display
+      document.querySelector('.realtime-messages').innerHTML = '<div class="message">Starting real-time analysis...</div>';
+      updateProgress(0);
+      resetFrameDisplay();
+      updateRealtimeStatus('🟡 Processing...', 'processing');
+      
+      try {
+        addRealtimeMessage('📤 Uploading video...');
+        
+        // Use the new extract_frames endpoint that doesn't require WebSocket
+        const response = await fetch('/api/extract_frames', {
+          method: 'POST',
+          body: formData
+        });
+        
+        if (!response.ok) {
+          const error = await response.json();
+          throw new Error(error.error || 'Analysis failed');
+        }
+        
+        const data = await response.json();
+        
+        if (data.success && data.frames) {
+          addRealtimeMessage(`✅ Extracted ${data.frames.length} frames`);
+          updateProgress(50);
+          
+          // Display frames in gallery
+          const frameGallery = document.getElementById('frame-gallery');
+          const placeholder = frameGallery.querySelector('.gallery-placeholder');
+          if (placeholder) {
+            placeholder.remove();
+          }
+          
+          // Add each frame to the gallery
+          data.frames.forEach((frameData, index) => {
+            const frameItem = document.createElement('div');
+            frameItem.className = 'frame-item';
+            
+            const img = document.createElement('img');
+            img.src = `data:image/jpeg;base64,${frameData.frame}`;
+            
+            const label = document.createElement('div');
+            label.className = 'frame-label';
+            label.textContent = `Frame ${frameData.frame_number}`;
+            
+            frameItem.appendChild(img);
+            frameItem.appendChild(label);
+            frameGallery.appendChild(frameItem);
+            
+            // Update progress as frames are added
+            const progress = 50 + Math.round((index / data.frames.length) * 30);
+            updateProgress(progress);
+          });
+          
+          // Update counter
+          document.getElementById('frame-counter').textContent = `Frames: ${data.frames.length}/${data.total_frames}`;
+          
+          addRealtimeMessage(`✅ Analysis complete! Risk score: ${(data.result.risk_score * 100).toFixed(1)}%`);
+          updateProgress(100);
+          updateRealtimeStatus('🟢 Complete', 'connected');
+          
+          // Display results
+          displayRealtimeResult(data.result);
+        } else {
+          throw new Error('No frames extracted');
+        }
+        
+      } catch (error) {
+        console.error('Real-time analysis error:', error);
+        addRealtimeMessage(`❌ Error: ${error.message}`);
+        updateRealtimeStatus('🔴 Error', 'error');
+      }
+    });
+
+    // Video stream button handler
+    document.getElementById('videostream-btn').addEventListener('click', async function() {
+      const form = document.getElementById('analyze-form');
+      const formData = new FormData(form);
+      let videoFile = formData.get('video');
+      
+      // Check if we have a webcam recording to use
+      if (!videoFile || videoFile.size === 0) {
+        if (recordedWebcamFile) {
+          videoFile = recordedWebcamFile;
+          formData.set('video', recordedWebcamFile);
+        } else {
+          alert('Please select a video file or record with webcam first');
+          return;
+        }
+      }
+      
+      // Show video stream display
+      document.getElementById('videostream-display').style.display = 'block';
+      document.getElementById('realtime-display').style.display = 'none';
+      document.getElementById('result').style.display = 'none';
+      
+      // Connect WebSocket if not connected
+      if (!socket || socket.readyState !== WebSocket.OPEN) {
+        isRealtimeMode = true;
+        connectWebSocket();
+        // Wait a moment for connection
+        await new Promise(resolve => setTimeout(resolve, 1000));
+      }
+      
+      // Clear previous messages and reset stream display
+      document.querySelector('.videostream-messages').innerHTML = '<div class="message">Starting video stream...</div>';
+      document.querySelector('.progress-fill-stream').style.width = '0%';
+      document.querySelector('.progress-text-stream').textContent = '0%';
+      
+      // Reset stream frame display
+      const streamImg = document.getElementById('stream-frame');
+      const streamPlaceholder = document.querySelector('.stream-placeholder');
+      if (streamImg) streamImg.style.display = 'none';
+      if (streamPlaceholder) streamPlaceholder.style.display = 'flex';
+      document.getElementById('stream-counter').textContent = 'Frame: 0/0';
+      document.getElementById('athletes-detected').textContent = 'Athletes: 0';
+      
+      try {
+        const response = await fetch('/api/analyze/stream', {
+          method: 'POST',
+          body: formData
+        });
+        
+        if (!response.ok) {
+          const error = await response.json();
+          throw new Error(error.error || 'Video stream failed');
+        }
+        
+        const result = await response.json();
+        console.log('Video stream completed:', result);
+        
+      } catch (error) {
+        console.error('Video stream error:', error);
+        const messagesDiv = document.querySelector('.videostream-messages');
+        const messageDiv = document.createElement('div');
+        messageDiv.className = 'message';
+        messageDiv.textContent = `❌ Error: ${error.message}`;
+        messagesDiv.appendChild(messageDiv);
+      }
+    });
+
+    // Initialize WebSocket connection on page load
+    window.addEventListener('load', function() {
+      // Don't auto-connect, only connect when real-time analysis is requested
+      console.log('Page loaded, WebSocket ready to connect');
+    });
+
+    // =====================================================
+    // MULTI-PLAYER REAL-TIME TRACKING
+    // =====================================================
+    
+    let multiPlayerSocket = null;
+    let multiPlayerActive = false;
+    let multiPlayerInterval = null;
+    
+    // Multi-player toggle button handler
+    document.getElementById('multi-player-btn').addEventListener('click', function() {
+      const btn = this;
+      const panel = document.getElementById('multi-player-panel');
+      
+      if (!multiPlayerActive) {
+        // Check if webcam is active
+        if (!webcamStream) {
+          alert('Please start the webcam first');
+          return;
+        }
+        
+        // Enable multi-player mode
+        multiPlayerActive = true;
+        btn.innerHTML = '<span class="btn-text">🛑 Disable Multi-Player</span>';
+        btn.classList.add('active');
+        panel.style.display = 'block';
+        
+        // Start multi-player tracking
+        startMultiPlayerTracking();
+        
+      } else {
+        // Disable multi-player mode
+        multiPlayerActive = false;
+        btn.innerHTML = '<span class="btn-text">👥 Enable Multi-Player</span>';
+        btn.classList.remove('active');
+        panel.style.display = 'none';
+        
+        // Stop multi-player tracking
+        stopMultiPlayerTracking();
+      }
+    });
+    
+    function startMultiPlayerTracking() {
+      console.log('🏃 Starting multi-player tracking...');
+      
+      // Connect WebSocket
+      const wsUrl = `ws://${window.location.host}/ws/multi_player`;
+      multiPlayerSocket = new WebSocket(wsUrl);
+      
+      multiPlayerSocket.onopen = function() {
+        console.log('✅ Multi-player WebSocket connected');
+        document.getElementById('multi-player-count').textContent = 'Players: 0';
+        
+        // Start sending frames
+        multiPlayerInterval = setInterval(sendFrameToMultiPlayer, 100); // 10 FPS
+      };
+      
+      multiPlayerSocket.onmessage = function(event) {
+        try {
+          const data = JSON.parse(event.data);
+          updateMultiPlayerDisplay(data);
+        } catch (e) {
+          console.error('Error parsing multi-player response:', e);
+        }
+      };
+      
+      multiPlayerSocket.onerror = function(error) {
+        console.error('❌ Multi-player WebSocket error:', error);
+      };
+      
+      multiPlayerSocket.onclose = function() {
+        console.log('🔌 Multi-player WebSocket closed');
+        if (multiPlayerActive) {
+          // Try to reconnect after 2 seconds
+          setTimeout(startMultiPlayerTracking, 2000);
+        }
+      };
+    }
+    
+    function stopMultiPlayerTracking() {
+      console.log('🛑 Stopping multi-player tracking...');
+      
+      // Clear interval
+      if (multiPlayerInterval) {
+        clearInterval(multiPlayerInterval);
+        multiPlayerInterval = null;
+      }
+      
+      // Close WebSocket
+      if (multiPlayerSocket) {
+        multiPlayerSocket.close();
+        multiPlayerSocket = null;
+      }
+      
+      // Clear display
+      document.getElementById('multi-player-cards').innerHTML = `
+        <div class="player-card-placeholder" style="width: 100%; text-align: center; padding: 20px; color: #888; font-style: italic;">
+          Waiting for players to be detected...
+        </div>
+      `;
+      document.getElementById('multi-player-count').textContent = 'Players: 0';
+      
+      // Clear canvas overlays
+      const canvas = document.getElementById('webcam-overlay');
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+    
+    function sendFrameToMultiPlayer() {
+      if (!multiPlayerSocket || multiPlayerSocket.readyState !== WebSocket.OPEN) {
+        return;
+      }
+      
+      if (!webcamStream) {
+        return;
+      }
+      
+      const video = document.getElementById('webcam-video');
+      if (!video || video.videoWidth === 0) {
+        return;
+      }
+      
+      // Capture frame from video
+      const tempCanvas = document.createElement('canvas');
+      tempCanvas.width = video.videoWidth;
+      tempCanvas.height = video.videoHeight;
+      const tempCtx = tempCanvas.getContext('2d');
+      tempCtx.drawImage(video, 0, 0);
+      
+      // Get base64 encoded frame
+      const frameData = tempCanvas.toDataURL('image/jpeg', 0.8);
+      
+      // Get form values
+      const sport = document.querySelector('select[name="movement"]')?.value || 'general';
+      const age = parseInt(document.querySelector('input[name="force_age"]')?.value || '25');
+      const gender = document.querySelector('select[name="force_gender"]')?.value || 'M';
+      
+      // Send to server
+      multiPlayerSocket.send(JSON.stringify({
+        frame: frameData,
+        sport: sport,
+        age: age,
+        gender: gender
+      }));
+    }
+    
+    function updateMultiPlayerDisplay(data) {
+      const players = data.players || [];
+      const totalPlayers = data.total_players || 0;
+      
+      // Update player count
+      document.getElementById('multi-player-count').textContent = `Players: ${totalPlayers}`;
+      
+      // Update player cards
+      const cardsContainer = document.getElementById('multi-player-cards');
+      
+      if (players.length === 0) {
+        cardsContainer.innerHTML = `
+          <div class="player-card-placeholder" style="width: 100%; text-align: center; padding: 20px; color: #888; font-style: italic;">
+            No players detected in frame...
+          </div>
+        `;
+      } else {
+        cardsContainer.innerHTML = players.map(player => {
+          const riskColor = player.risk_level === 'HIGH' ? '#dc3545' : 
+                           (player.risk_level === 'MEDIUM' ? '#ffc107' : '#28a745');
+          const riskBg = player.risk_level === 'HIGH' ? 'rgba(220, 53, 69, 0.2)' : 
+                        (player.risk_level === 'MEDIUM' ? 'rgba(255, 193, 7, 0.2)' : 'rgba(40, 167, 69, 0.2)');
+          
+          return `
+            <div class="player-card" style="flex: 1 1 200px; min-width: 200px; background: ${riskBg}; border: 2px solid ${riskColor}; border-radius: 10px; padding: 12px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                <span style="font-weight: bold; color: rgb(${player.color[0]}, ${player.color[1]}, ${player.color[2]});">
+                  ${player.label}
+                </span>
+                <span style="background: ${riskColor}; color: white; padding: 2px 8px; border-radius: 12px; font-size: 0.75rem;">
+                  ${player.risk_level}
+                </span>
+              </div>
+              <div style="font-size: 0.85rem; color: #ccc; margin-bottom: 6px;">
+                Risk: <strong style="color: ${riskColor};">${player.risk_percent}%</strong>
+                ${player.using_fallback ? ' (fallback)' : ' (BRI)'}
+              </div>
+              <div style="font-size: 0.8rem; color: #aaa; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 8px;">
+                ${player.suggestion.split(':').slice(1).join(':').trim() || player.suggestion}
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+      
+      // Draw bounding boxes on canvas overlay
+      drawMultiPlayerBoxes(players);
+    }
+    
+    function drawMultiPlayerBoxes(players) {
+      const video = document.getElementById('webcam-video');
+      const canvas = document.getElementById('webcam-overlay');
+      const ctx = canvas.getContext('2d');
+      
+      // Match canvas to video display size
+      canvas.width = video.clientWidth;
+      canvas.height = video.clientHeight;
+      
+      // Calculate scale factors
+      const scaleX = canvas.width / video.videoWidth;
+      const scaleY = canvas.height / video.videoHeight;
+      
+      // Clear canvas
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      
+      // Draw each player
+      players.forEach(player => {
+        const [x1, y1, x2, y2] = player.bbox;
+        const color = `rgb(${player.color[0]}, ${player.color[1]}, ${player.color[2]})`;
+        
+        // Scale coordinates
+        const sx1 = x1 * scaleX;
+        const sy1 = y1 * scaleY;
+        const sx2 = x2 * scaleX;
+        const sy2 = y2 * scaleY;
+        
+        // Draw bounding box
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 3;
+        ctx.strokeRect(sx1, sy1, sx2 - sx1, sy2 - sy1);
+        
+        // Draw label background
+        const label = `${player.label} - ${player.risk_level} (${player.risk_percent}%)`;
+        ctx.font = 'bold 14px Inter, sans-serif';
+        const textWidth = ctx.measureText(label).width;
+        
+        ctx.fillStyle = color;
+        ctx.fillRect(sx1, sy1 - 25, textWidth + 10, 22);
+        
+        // Draw label text
+        ctx.fillStyle = 'white';
+        ctx.fillText(label, sx1 + 5, sy1 - 8);
+      });
+    }
+  </script>
+</body>
+</html>

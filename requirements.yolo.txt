@@ -1,0 +1,7 @@
+# Optional extras for multi-person detection with YOLO (CPU-only)
+ultralytics==8.3.65
+# PyTorch CPU wheels; if you have GPU, install CUDA-specific wheels instead
+# On Windows/CPU-only, the following minimal versions generally work; adjust if needed
+torch==2.3.1+cpu
+torchvision==0.18.1+cpu
+--extra-index-url https://download.pytorch.org/whl/cpu
